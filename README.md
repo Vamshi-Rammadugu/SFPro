@@ -27,6 +27,48 @@ Production Salesforce AI projects: Agentforce agents, Data Cloud integrations, a
 | Appointment Scheduler Agent | Natural-language scheduling using Field Service actions |
 | Agentic Era | Early Agentforce prototype; foundation for all subsequent agent work |
 
+### Enterprise Security & Identity
+
+| Project | What it does |
+|---------|-------------|
+| MFA & SSO Platform | Production MFA/SSO rollouts for enterprise Salesforce customers — full implementation detail below |
+
+---
+
+## Enterprise MFA & SSO Platform
+
+Designed and deployed MFA and SSO solutions for multiple Salesforce enterprise customers. The work spans identity federation, protocol-level JWT attribute enforcement, non-human auth, network controls, and API compatibility — all tested on lower environments before production enforcement.
+
+### SSO Federation
+
+Configured SAML 2.0 federation with **Okta** and **Microsoft Entra ID** (formerly Azure AD) as Identity Providers (IdPs) connected to Salesforce as the Service Provider (SP). Both flows tested end-to-end in sandbox and partial-production environments before full enforcement.
+
+### AMR & ACR Attribute Enforcement
+
+The most technically demanding part of the implementation. These two JWT/SAML claims control *what* authenticated vs *how well* it was authenticated:
+
+- **AMR (Authentication Methods References — RFC 8176):** A JWT claim listing which authentication methods were satisfied during the session. Example values: `["pwd", "mfa"]` (password + second factor), `["swk"]` (software key). Used to verify the token actually reflects MFA completion — not just a password login that skipped the second factor.
+
+- **ACR (Authentication Context Class Reference):** A SAML/OIDC attribute asserting the assurance level of the authentication event. Example: `urn:oasis:names:tc:SAML:2.0:ac:classes:PhysicalMultiFactor`. Configured on the Salesforce SP side to reject tokens that don't meet the minimum context class — ensuring weaker auth contexts can't satisfy a high-assurance policy.
+
+Both attributes validated in sandbox, then enforced progressively in production.
+
+### Mobile MFA
+
+Configured Salesforce Authenticator for mobile users on the Salesforce Mobile App. Handled device trust, push notification approval flows, and fallback to TOTP for environments where push delivery is unreliable.
+
+### Service Account TOTP Automation
+
+Standard interactive MFA cannot be used for non-human integrations (CI pipelines, middleware, scheduled jobs). Implemented Salesforce's [automated TOTP pattern](https://help.salesforce.com/s/articleView?id=xcloud.mfa_automation_totp.htm&type=5) for service accounts — TOTP secrets managed programmatically, tokens generated at runtime for API authentication.
+
+### API Version Compatibility
+
+Audited and updated API calls across customer orgs during Salesforce major releases to confirm compatibility with the latest API versions. Identified deprecated endpoints and coordinated upgrades before version retirement.
+
+### Network Controls — IP Allowlisting
+
+Implemented IP allowlisting at the DNS service level for Salesforce org access — restricting login to trusted network ranges. Configured trusted IP ranges in Salesforce org settings and coordinated with DNS providers to enforce network-layer controls alongside IdP-layer controls.
+
 ---
 
 ## Architecture
