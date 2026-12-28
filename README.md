@@ -1,41 +1,112 @@
-# SFPro
+# SFPro — Salesforce AI & Agentforce Portfolio
 
-This repository is to start my SF journey and gracefully update all the day to day things which I handle and projects I accomplished.
+Production Salesforce AI projects: Agentforce agents, Data Cloud integrations, and Apex-backed tooling built and deployed to a live Salesforce org.
 
-1. Successfully implemented Agentforce SDR and generated prompt templates
-2. Implemented the Sales coach
-3. Participated in the release cycle and identified various bugs and created known issues which came part of the SF release.
-4. Will be highlighting all the known issues I have created as part of Spring 25.
-5. Developed prompt template agents using Flows. This will help in auto translating a filed from a different language to english in another field
-6. Implmeneted the ECI functionality with SDR where it will automatically track all the mails coming to and fro of a lead and land them in activity.
+[![Salesforce](https://img.shields.io/badge/Salesforce-API_v67-00A1E0?style=flat&logo=salesforce)](https://developer.salesforce.com)
+[![Agentforce](https://img.shields.io/badge/Agentforce-NGA-00A1E0?style=flat&logo=salesforce)](https://www.salesforce.com/agentforce/)
+[![Data Cloud](https://img.shields.io/badge/Data_Cloud-Snowflake-29B5E8?style=flat&logo=snowflake&logoColor=white)](https://www.salesforce.com/data/)
 
-## Salesforce → Claude → GitHub Sync
+---
 
-This repo is connected to a live Salesforce org through Claude, which pulls metadata out of the org and pushes it here as real, version-controlled source. Here's what's been done so far and how it works.
+## Projects
 
-### How it works
+### Code-Backed Projects (deployable Apex + metadata)
 
-1. **Salesforce connection** — Claude has an MCP connection to the org (`Salesforce_Connector`) that runs SOQL queries against the standard REST API (`soqlQuery`, `getObjectSchema`, etc.). A second connection (`Salesforce Tooling API`) exists but is reference-only — it returns metadata *schema* documentation (field definitions, valid values), not live query results, so it can't retrieve actual org data.
-2. **Claude Code** reads the org's metadata records, reconstructs them as proper SFDX source files (`.cls`/`.trigger` + their `-meta.xml` companions), and commits them to this repo on the `claude/salesforce-github-sync-x04508` branch.
-3. **GitHub** — commits are pushed to that branch, tracked via [PR #2](https://github.com/Vamshi-Rammadugu/SFPro/pull/2). Future syncs push new commits to the same branch/PR rather than opening new ones.
+| Project | What it does | Docs |
+|---------|-------------|------|
+| [AI Sales Assistant](./ai-sales-assistant) | LWC dashboard with AI risk scoring (0–100), nightly batch recalculation, platform event alerts for high-risk deals, and AI-generated summaries per opportunity | [README](./ai-sales-assistant/README.md) |
+| [CRM Review & Action Agent](./crm-review-action-agent) | Multi-subagent Agentforce in NGA format — 3 domain agents (Leads, Opportunities, Accounts) each backed by custom `@InvocableMethod` Apex actions | [README](./crm-review-action-agent/README.md) |
+| [Service 360](./service-360) | Customer-facing Agentforce chat on an Experience Site — pulls live ticket status, ARR, and activity history from Snowflake via 3 Data Cloud DMOs | [README](./service-360/README.md) |
 
-### What's included
+### Agentforce Configuration Projects (agent definitions, no custom Apex)
 
-Laid out as a standard SFDX project (`sfdx-project.json`, `force-app/main/default/...`):
+| Project | What it does |
+|---------|-------------|
+| SDR Agent | Outbound prospecting agent with ECI email tracking — surfaces warm leads based on engagement signals |
+| Slack Integration Agent | Agentforce wired to Slack — CRM updates and deal alerts without leaving Slack |
+| Appointment Scheduler Agent | Natural-language scheduling using Field Service actions |
+| Agentic Era | Early Agentforce prototype; foundation for all subsequent agent work |
 
-- **438 Apex classes** — `force-app/main/default/classes`
-- **66 Apex triggers** — `force-app/main/default/triggers`
+---
 
-Only custom, non-managed-package code was pulled — records where `NamespacePrefix = null`. The org also has thousands of Apex classes/triggers belonging to installed managed packages (FSL, Maps, Marketing Cloud `et4ae5`, Pardot `pi`, `sfsp`, and others); those were intentionally excluded since their source isn't meaningfully readable/editable outside the package anyway (managed package bodies come back as unreadable generated stubs).
+## Architecture
 
-### Known gap: Lightning Web Components
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                     Salesforce Org                              │
+│                                                                 │
+│  ┌──────────────┐    ┌────────────────────┐    ┌─────────────┐ │
+│  │  Agentforce  │    │   Apex Classes     │    │   LWC       │ │
+│  │  NGA Agent   │───►│  @InvocableMethod  │    │  Dashboard  │ │
+│  │  (3 topics)  │    │  (17 actions)      │    │  Components │ │
+│  └──────────────┘    └────────────────────┘    └─────────────┘ │
+│                                                                 │
+│  ┌──────────────┐    ┌────────────────────┐    ┌─────────────┐ │
+│  │ Data Cloud   │◄───│    Snowflake        │    │ Experience  │ │
+│  │    DMOs      │    │  (External Data)   │    │    Site     │ │
+│  │ SF_Ticket_   │    │                    │    │  (Chat UI)  │ │
+│  │ SF_Customer_ │    └────────────────────┘    └─────────────┘ │
+│  │ SF_Activity_ │                                               │
+│  └──────────────┘                                               │
+└─────────────────────────────────────────────────────────────────┘
+```
 
-**LWC source is not included yet.** Retrieving `LightningComponentBundle` records requires live Tooling/Metadata API access. The `Salesforce_Connector` connection only has standard REST API access (it explicitly rejects `LightningComponentBundle` as an invalid query type), and the `Salesforce Tooling API` connection, despite the name, only exposes schema/reference documentation — it has no `query`/`retrieve` action that can execute against the live org. Closing this gap needs one of:
+---
 
-- A connector with a genuine Tooling API *query/execute* action (not just reference docs), or
-- Local SFDX CLI access (`sf project retrieve start -m LightningComponentBundle`) against an authenticated org, with the results committed here.
+## Key Technical Patterns
 
-### Status
+**`@InvocableMethod` as Agentforce Actions**
+Every agent action is a plain Apex class with `@InvocableMethod`. No Flow wrappers. The agent calls them directly via `target: "apex://ClassName"` in the NGA bundle.
 
-- ✅ Apex classes + triggers synced and pushed
-- ⬜ LWC components — blocked on Tooling/Metadata API access (see above)
+**Data Cloud DMO Queries**
+Service 360 queries `SF_Ticket_Status__dlm`, `SF_Customer_360__dlm`, and `SF_Activity_History__dlm` — Data Lake Model Objects synced from Snowflake via Data Cloud Data Streams.
+
+**NGA Bundle (CRM Agent)**
+The CRM agent uses Agentforce's Next-Gen Authoring format — a YAML DSL managed via the `/nextgen-authoring/bundle-versions` REST API. All 17 custom actions use `target: "apex://"` only (no `source:` field).
+
+**Platform Events (AI Sales Assistant)**
+`Risk_Alert__e` fires when `OpportunityRiskBatch` scores a deal above the high-risk threshold, triggering async notifications via `NotificationQueueable`.
+
+---
+
+## Deploy
+
+Each project has its own `sfdx-project.json`. Deploy individually:
+
+```bash
+# AI Sales Assistant
+cd ai-sales-assistant
+sf project deploy start --source-dir force-app
+
+# CRM Review & Action Agent (Apex actions only — agent config is in Agentforce Builder)
+cd crm-review-action-agent
+sf project deploy start --source-dir force-app
+
+# Service 360
+cd service-360
+sf project deploy start --source-dir force-app
+```
+
+**Prerequisites:** Salesforce CLI (`sf`) · Developer Edition or Sandbox org · Agentforce enabled
+
+---
+
+## Repo Structure
+
+```
+SFPro/
+├── ai-sales-assistant/          # LWC + Apex risk scoring dashboard
+│   ├── force-app/main/default/
+│   │   ├── classes/             # 10 Apex classes (batch, queueable, service, controller)
+│   │   ├── lwc/                 # 7 LWC components
+│   │   ├── objects/             # Custom fields on Opportunity + Risk_Alert__e event
+│   │   └── permissionsets/      # AI_Sales_Assistant_User
+│   └── README.md
+├── crm-review-action-agent/     # 17 @InvocableMethod Apex action classes
+│   ├── force-app/main/default/classes/
+│   └── README.md
+├── service-360/                 # Data Cloud query Apex + agent
+│   ├── force-app/main/default/classes/
+│   └── README.md
+└── README.md                    # This file
+```
