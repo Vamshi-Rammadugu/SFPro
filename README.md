@@ -1,21 +1,112 @@
-# Salesforce AI & Agentforce Portfolio
+# SFPro — Salesforce AI & Agentforce Portfolio
 
-A collection of AI-powered Salesforce projects built on Agentforce, Apex, LWC, and Data Cloud.
+Production Salesforce AI projects: Agentforce agents, Data Cloud integrations, and Apex-backed tooling built and deployed to a live Salesforce org.
+
+[![Salesforce](https://img.shields.io/badge/Salesforce-API_v67-00A1E0?style=flat&logo=salesforce)](https://developer.salesforce.com)
+[![Agentforce](https://img.shields.io/badge/Agentforce-NGA-00A1E0?style=flat&logo=salesforce)](https://www.salesforce.com/agentforce/)
+[![Data Cloud](https://img.shields.io/badge/Data_Cloud-Snowflake-29B5E8?style=flat&logo=snowflake&logoColor=white)](https://www.salesforce.com/data/)
+
+---
 
 ## Projects
 
-| Project | Description | Stack |
-|---------|-------------|-------|
-| [AI Sales Assistant](./ai-sales-assistant) | LWC dashboard with Apex risk scoring and AI recommendations for sales reps | Apex, LWC, Platform Events, Batch Jobs |
-| [CRM Review & Action Agent](./crm-review-action-agent) | 3-subagent Agentforce for Leads, Opportunities, and Accounts with 17 custom Apex actions | Agentforce NGA, Apex @InvocableMethod |
-| [Service 360](./service-360) | Agentforce agent on Experience Site querying Data Cloud DMOs fed live from Snowflake | Data Cloud, Snowflake, Agentforce, Experience Site |
+### Code-Backed Projects (deployable Apex + metadata)
 
-## Architecture Highlights
+| Project | What it does | Docs |
+|---------|-------------|------|
+| [AI Sales Assistant](./ai-sales-assistant) | LWC dashboard with AI risk scoring (0–100), nightly batch recalculation, platform event alerts for high-risk deals, and AI-generated summaries per opportunity | [README](./ai-sales-assistant/README.md) |
+| [CRM Review & Action Agent](./crm-review-action-agent) | Multi-subagent Agentforce in NGA format — 3 domain agents (Leads, Opportunities, Accounts) each backed by custom `@InvocableMethod` Apex actions | [README](./crm-review-action-agent/README.md) |
+| [Service 360](./service-360) | Customer-facing Agentforce chat on an Experience Site — pulls live ticket status, ARR, and activity history from Snowflake via 3 Data Cloud DMOs | [README](./service-360/README.md) |
 
-- **Agentforce NGA (Next-Gen Authoring)**: Multi-subagent orchestration with custom Apex actions
-- **Data Cloud DMOs**: Live Snowflake data surfaced via Data Lake Model Objects
-- **@InvocableMethod pattern**: Apex as callable tools for Agentforce agents
-- **Platform Events**: Real-time risk notifications in the AI Sales Assistant
+### Agentforce Configuration Projects (agent definitions, no custom Apex)
 
-## Org
-Deployed on Salesforce Developer Edition: `storm-4ebc922d099da7.my.salesforce.com`
+| Project | What it does |
+|---------|-------------|
+| SDR Agent | Outbound prospecting agent with ECI email tracking — surfaces warm leads based on engagement signals |
+| Slack Integration Agent | Agentforce wired to Slack — CRM updates and deal alerts without leaving Slack |
+| Appointment Scheduler Agent | Natural-language scheduling using Field Service actions |
+| Agentic Era | Early Agentforce prototype; foundation for all subsequent agent work |
+
+---
+
+## Architecture
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                     Salesforce Org                              │
+│                                                                 │
+│  ┌──────────────┐    ┌────────────────────┐    ┌─────────────┐ │
+│  │  Agentforce  │    │   Apex Classes     │    │   LWC       │ │
+│  │  NGA Agent   │───►│  @InvocableMethod  │    │  Dashboard  │ │
+│  │  (3 topics)  │    │  (17 actions)      │    │  Components │ │
+│  └──────────────┘    └────────────────────┘    └─────────────┘ │
+│                                                                 │
+│  ┌──────────────┐    ┌────────────────────┐    ┌─────────────┐ │
+│  │ Data Cloud   │◄───│    Snowflake        │    │ Experience  │ │
+│  │    DMOs      │    │  (External Data)   │    │    Site     │ │
+│  │ SF_Ticket_   │    │                    │    │  (Chat UI)  │ │
+│  │ SF_Customer_ │    └────────────────────┘    └─────────────┘ │
+│  │ SF_Activity_ │                                               │
+│  └──────────────┘                                               │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## Key Technical Patterns
+
+**`@InvocableMethod` as Agentforce Actions**
+Every agent action is a plain Apex class with `@InvocableMethod`. No Flow wrappers. The agent calls them directly via `target: "apex://ClassName"` in the NGA bundle.
+
+**Data Cloud DMO Queries**
+Service 360 queries `SF_Ticket_Status__dlm`, `SF_Customer_360__dlm`, and `SF_Activity_History__dlm` — Data Lake Model Objects synced from Snowflake via Data Cloud Data Streams.
+
+**NGA Bundle (CRM Agent)**
+The CRM agent uses Agentforce's Next-Gen Authoring format — a YAML DSL managed via the `/nextgen-authoring/bundle-versions` REST API. All 17 custom actions use `target: "apex://"` only (no `source:` field).
+
+**Platform Events (AI Sales Assistant)**
+`Risk_Alert__e` fires when `OpportunityRiskBatch` scores a deal above the high-risk threshold, triggering async notifications via `NotificationQueueable`.
+
+---
+
+## Deploy
+
+Each project has its own `sfdx-project.json`. Deploy individually:
+
+```bash
+# AI Sales Assistant
+cd ai-sales-assistant
+sf project deploy start --source-dir force-app
+
+# CRM Review & Action Agent (Apex actions only — agent config is in Agentforce Builder)
+cd crm-review-action-agent
+sf project deploy start --source-dir force-app
+
+# Service 360
+cd service-360
+sf project deploy start --source-dir force-app
+```
+
+**Prerequisites:** Salesforce CLI (`sf`) · Developer Edition or Sandbox org · Agentforce enabled
+
+---
+
+## Repo Structure
+
+```
+SFPro/
+├── ai-sales-assistant/          # LWC + Apex risk scoring dashboard
+│   ├── force-app/main/default/
+│   │   ├── classes/             # 10 Apex classes (batch, queueable, service, controller)
+│   │   ├── lwc/                 # 7 LWC components
+│   │   ├── objects/             # Custom fields on Opportunity + Risk_Alert__e event
+│   │   └── permissionsets/      # AI_Sales_Assistant_User
+│   └── README.md
+├── crm-review-action-agent/     # 17 @InvocableMethod Apex action classes
+│   ├── force-app/main/default/classes/
+│   └── README.md
+├── service-360/                 # Data Cloud query Apex + agent
+│   ├── force-app/main/default/classes/
+│   └── README.md
+└── README.md                    # This file
+```
